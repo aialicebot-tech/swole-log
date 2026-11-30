@@ -104,6 +104,12 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 .day.part{border-color:var(--warn);box-shadow:inset 0 -3px 0 var(--warn)}
 .day.done{background:var(--good-bg);border-color:transparent}
 .day.done b::after{content:" ✓";color:var(--good)}
+.day.skip{background:transparent;border-style:dashed;opacity:.7}
+.day.skip b{text-decoration:line-through;color:var(--ink3)}
+.sharebox{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sunk);border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.45;max-height:46vh;overflow:auto;margin:0;font-family:var(--body)}
+.actrow{display:flex;gap:8px;flex-wrap:wrap}
+.actrow .btn{flex:1;min-width:0}
+.skipped{display:flex;align-items:center;gap:10px;background:var(--sunk);border-radius:10px;padding:10px 12px;font-size:14px}
 .day.nextup{border:2px solid var(--accent)}
 .wavehdr{font-family:var(--display);font-weight:600;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin-top:6px}
 
@@ -374,10 +380,10 @@ function getSession(c,w,d,create){
   if(S.sessions[id]) return S.sessions[id];
   return create ? planFor(c,w,d) : null;
 }
-function sessStatus(s){ if(!s) return 'none'; if(s.finishedAt) return 'done'; if(s.ex.some(e=>e.sets.some(x=>x.done))) return 'part'; return 'none'; }
+function sessStatus(s){ if(!s) return 'none'; if(s.skipped) return 'skip'; if(s.finishedAt) return 'done'; if(s.ex.some(e=>e.sets.some(x=>x.done))) return 'part'; return 'none'; }
 function nextUp(){
   const c=S.settings.cycle;
-  for(let w=1;w<=9;w++) for(let d=1;d<=4;d++){ const s=S.sessions[sid(c,w,d)]; if(!s || !s.finishedAt) return {w,d}; }
+  for(let w=1;w<=9;w++) for(let d=1;d<=4;d++){ const s=S.sessions[sid(c,w,d)]; if(!s || (!s.finishedAt && !s.skipped)) return {w,d}; }
   return null;
 }
 const orderKey = s => (s.date||'9999-99-99')+'|'+String(s.cycle).padStart(3,'0')+String(s.week).padStart(2,'0')+s.day;
@@ -452,6 +458,32 @@ function render(){
   else if(S.tab==='settings') m.innerHTML=viewSettings();
 }
 
+function shareText(s){
+  const sec={1:'WARM-UP TRI-SET',2:'PRIMARY',3:'SECONDARY',4:'ACCESSORIES',5:'ACCESSORIES',6:'FINISHER SUPERSET'};
+  const L=[`Week ${s.week} · Day ${s.day} · ${s.focus}`, `Swole Method, Wave ${waveOf(s.week)} (${WAVE[waveOf(s.week)-1]})`];
+  let last=null;
+  s.ex.forEach(ex=>{
+    const name=sec[ex.tier]||'ACCESSORIES';
+    if(name!==last){ L.push(''); L.push(name + (ex.tier===1?` · ${ex.sets.length} rounds`:'')); last=name; }
+    const same=ex.sets.every(x=>x.tr===(ex.sets[0]||{}).tr);
+    let sc = ex.tier===1 ? (same ? `${ex.sets[0]?ex.sets[0].tr:''} reps${ex.each?' each side':''}` : ex.sets.map(x=>x.tr).join(' · ')+' reps') : scheme(ex);
+    if(ex.tier===2){ const tg=ex.sets.map(x=>x.tg).filter(Boolean).map(t=>t==='TOP'?'top set':t); if(tg.length) sc+=` (${tg.join(' → ')})`; }
+    L.push(`• ${ex.name}: ${sc}`);
+  });
+  return L.join('\n');
+}
+function shareTarget(t){ if(t.dataset.w){ return getSession(S.settings.cycle,+t.dataset.w,+t.dataset.d,true); } return curSess(); }
+function shareSheet(s){
+  S.shareTxt=shareText(s);
+  sheet(`<h3>Share workout</h3><pre class="sharebox" id="sharebox">${esc(S.shareTxt)}</pre>
+    <div class="actrow">${navigator.share?`<button class="btn" data-act="doshare">Send</button>`:''}<button class="btn ${navigator.share?'line':''}" data-act="copyshare">Copy</button></div>
+    <button class="btn ghost" data-act="close">Close</button>`);
+}
+function skipSheet(s){
+  S.skipTarget={w:s.week,d:s.day};
+  sheet(`<h3>Skip Week ${s.week} · Day ${s.day}?</h3><div class="small muted">It's marked skipped on the program grid and Next up moves to the following workout. Any sets you logged stay in your history. You can undo this from the workout.</div>
+    <div class="row"><button class="btn ghost grow" data-act="close">Cancel</button><button class="btn grow" data-act="doskip">Skip workout</button></div>`);
+}
 function viewProgram(){
   const c=S.settings.cycle, nu=nextUp();
   let h='';
@@ -461,7 +493,8 @@ function viewProgram(){
     h+=`<section class="card next"><div class="eyebrow">${st==='part'?'In progress':'Next up'} · Wave ${waveOf(nu.w)} ${WAVE[waveOf(nu.w)-1]}</div>
       <h1>Week ${nu.w} · Day ${nu.d}</h1>
       <div class="muted">${esc(s.focus)} · ${prim?esc(prim.name)+' '+esc(scheme(prim)):''} · ${s.ex.length} exercises</div>
-      <div class="row"><button class="btn grow" data-act="open" data-w="${nu.w}" data-d="${nu.d}">${st==='part'?'Resume workout':'Start workout'}</button></div></section>`;
+      <button class="btn" data-act="open" data-w="${nu.w}" data-d="${nu.d}">${st==='part'?'Resume workout':'Start workout'}</button>
+      <div class="actrow"><button class="btn line sm" data-act="share" data-w="${nu.w}" data-d="${nu.d}">Share workout</button><button class="btn ghost sm" data-act="skip" data-w="${nu.w}" data-d="${nu.d}">Skip workout</button></div></section>`;
   } else {
     h+=`<section class="card next"><div class="eyebrow">Cycle ${c} complete</div><h1>All 36 sessions done</h1><div class="muted">Check Progress for your tonnage range, then start a new cycle in Settings.</div></section>`;
   }
@@ -474,7 +507,7 @@ function viewProgram(){
     h+=`<div class="wk"><div class="lab"><b>Week ${w}</b><span>${['Sets of 3','Sets of 3','Sets of 3','Sets of 2','Sets of 2','Sets of 2','3s 2s 1s','3s 2s 1s','3s 2s 1s'][w-1]}</span></div><div class="days">`;
     for(let d=1;d<=4;d++){
       const s=S.sessions[sid(c,w,d)], st=sessStatus(s), isNext=nu&&nu.w===w&&nu.d===d;
-      h+=`<button class="day ${st} ${isNext?'nextup':''}" data-act="open" data-w="${w}" data-d="${d}" aria-label="Week ${w} day ${d}"><b>D${d}</b><span>${s&&s.date?s.date.slice(5).split('-').map(Number).join('/'):PROGRAM[w-1][d-1].n.split(' ')[0]}</span></button>`;
+      h+=`<button class="day ${st} ${isNext?'nextup':''}" data-act="open" data-w="${w}" data-d="${d}" aria-label="Week ${w} day ${d}"><b>D${d}</b><span>${st==='skip'?'Skipped':(s&&s.date?s.date.slice(5).split('-').map(Number).join('/'):PROGRAM[w-1][d-1].n.split(' ')[0])}</span></button>`;
     }
     h+='</div></div>';
   }
@@ -494,6 +527,8 @@ function viewWorkout(){
   let h=`<section class="sesshead">
     <div class="row"><div class="grow"><div class="muted small">Cycle ${s.cycle} · Wave ${waveOf(s.week)} ${WAVE[waveOf(s.week)-1]} · ${esc(s.focus)}</div><h1>Week ${s.week} · Day ${s.day}</h1></div>
     ${s.finishedAt?`<button class="btn sm line" data-act="reopen">Reopen</button>`:`<button class="btn sm" data-act="finish">Finish</button>`}</div>
+    ${s.skipped?`<div class="skipped"><span class="grow">You skipped this workout.</span><button class="btn sm line" data-act="unskip">Undo skip</button></div>`:''}
+    <div class="actrow"><button class="btn line sm" data-act="share">Share workout</button>${!s.skipped&&!s.finishedAt?`<button class="btn ghost sm" data-act="skip">Skip workout</button>`:''}</div>
     <div class="meter" aria-label="${done} of ${total} sets done"><i id="meter" style="width:${total?done/total*100:0}%"></i></div>
     <div class="row small muted"><span class="grow"><b class="num" style="font-size:17px;color:var(--ink)" id="sdone">${done}/${total}</b> sets · <b class="num" style="font-size:17px;color:var(--ink)" id="ston">${fmt(ton)}</b> lb total</span></div>
     <div class="row">
@@ -793,6 +828,13 @@ document.addEventListener('click', e => {
     case 'finish': finishSheet(); break;
     case 'dofinish': s.finishedAt=Date.now(); commit(s); stopRest(); closeSheet(); S.tab='program'; render(); window.scrollTo(0,0); toast('Workout saved'); break;
     case 'reopen': s.finishedAt=null; commit(s); render(); break;
+    case 'share': shareSheet(shareTarget(t)); break;
+    case 'doshare': navigator.share({text:S.shareTxt}).then(()=>closeSheet()).catch(err=>{ if(!err || err.name!=='AbortError') toast('Sharing didn’t work here. Tap Copy instead.'); }); break;
+    case 'copyshare': navigator.clipboard.writeText(S.shareTxt).then(()=>{ closeSheet(); toast('Workout copied. Paste it into a text.'); }).catch(()=>{ const r=document.createRange(); r.selectNodeContents($('#sharebox')); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Text selected. Tap Copy in the menu.'); }); break;
+    case 'skip': skipSheet(shareTarget(t)); break;
+    case 'doskip': { const k=S.skipTarget; const c=S.settings.cycle; const o=S.sessions[sid(c,k.w,k.d)] || (S.draft && S.draft.id===sid(c,k.w,k.d) ? S.draft : planFor(c,k.w,k.d));
+      o.skipped=true; o.skippedAt=Date.now(); commit(o); stopRest(); closeSheet(); S.tab='program'; render(); window.scrollTo(0,0); toast(`Week ${k.w} · Day ${k.d} skipped`); break; }
+    case 'unskip': s.skipped=false; delete s.skippedAt; commit(s); render(); toast('Skip undone'); break;
     case 'exd': closeSheet(); S.exDetail=t.dataset.n; S.tab='exercises'; render(); window.scrollTo(0,0); break;
     case 'exback': S.exDetail=null; render(); break;
     case 'lift': S.lift=t.dataset.n; render(); break;
