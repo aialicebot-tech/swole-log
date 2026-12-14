@@ -1,5 +1,5 @@
 // Swole Log offline cache. Bump VERSION whenever any app file changes.
-const VERSION = 'swole-log-v8';
+const VERSION = 'swole-log-v9';
 const FONTS = 'swole-log-fonts';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
@@ -7,7 +7,7 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(async c => {
     await c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})));
     try { const r = await fetch(new Request('./notes.json', {cache: 'reload'})); if (r.ok) await c.put('./notes.json', r); } catch (err) {}
-  }));
+  }).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
